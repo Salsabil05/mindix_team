@@ -74,3 +74,7 @@ Form `inputs` fields: `Model`, `Size`, `Hardware`, `Host`, `ContextWindow`,
 `Non-GPU Power Utilization`, `PUE`.
 
 Interactive API docs: http://localhost:8000/docs
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).
