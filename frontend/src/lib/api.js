@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const TOKEN_KEY = "water_intel_token";
+const TOKEN_KEY = "ai_intel_token";
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY);

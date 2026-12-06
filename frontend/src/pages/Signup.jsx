@@ -52,7 +52,7 @@ export default function Signup() {
           </div>
           <div>
             <h1 className="font-bold text-navy-900">Create your account</h1>
-            <p className="text-xs text-slate-500">AI Water Consumption Intelligence</p>
+            <p className="text-xs text-slate-500">OptiAI · Performance & Energy Intelligence</p>
           </div>
         </div>
 

@@ -43,9 +43,7 @@ def _load_joblib_model(path):
 
 
 def load_all():
-    import tensorflow as tf  # noqa: F401  (initialise Keras backend if .keras used)
-    from tensorflow import keras
-
+    keras = None
     for name in MODEL_NAMES:
         prep_path = os.path.join(PREP_DIR, f"{name}_preprocessor.joblib")
         if not os.path.exists(prep_path):
@@ -57,6 +55,10 @@ def load_all():
         prep = joblib.load(prep_path)
 
         if os.path.exists(keras_path):
+            if keras is None:
+                import tensorflow as tf  # noqa: F401
+                from tensorflow import keras as _keras
+                keras = _keras
             model = keras.models.load_model(keras_path)
             MODELS[name] = {"model": model, "kind": "keras", "prep": prep}
             print(f"[predictor] {name}: loaded .keras model")

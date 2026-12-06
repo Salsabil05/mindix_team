@@ -18,7 +18,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import db  # noqa: E402
-from ml import common, predictor, recommend  # noqa: E402
+from ml import user_models  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -29,7 +29,8 @@ TOKEN_TTL_HOURS = 24 * 7
 app = FastAPI(title="AI Performance & Sustainability Intelligence")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
+                   "http://localhost:5174", "http://127.0.0.1:5174"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -124,7 +125,7 @@ class RecommendIn(BaseModel):
 @app.on_event("startup")
 def startup():
     db.init_db()
-    predictor.load_all()
+    pass  # models load lazily on first use
 
 
 # ---------------------------------------------------------------------------
@@ -198,101 +199,54 @@ def _public_user(u):
 
 
 # ---------------------------------------------------------------------------
-# Options for forms
+# Options for forms — powered by the user's own models + master dataset
 # ---------------------------------------------------------------------------
-
-def _prep(name):
-    """Return preprocessor dict, loading from disk if the model isn't loaded."""
-    if name in predictor.MODELS:
-        return predictor.MODELS[name]["prep"]
-    import joblib
-    path = os.path.join(predictor.PREP_DIR, f"{name}_preprocessor.joblib")
-    return joblib.load(path)
-
 
 @app.get("/api/options")
 def options():
-    perf = _prep("performance")
-    water = _prep("water")
-    levels = perf["cat_levels"]
-    _ = water  # preprocessor presence check only
-
-    # context window raw values + numeric ranges, sampled from dataset
-    _, env = common.load_datasets()
-    ctx_values = sorted(env["ContextWindow"].dropna().astype(str).unique().tolist())
-    lengths = sorted(env["length"].dropna().astype(str).unique().tolist())
-
-    def rng(col):
-        s = pd.to_numeric(env[col], errors="coerce").dropna()
-        return {"min": float(s.min()), "max": float(s.max()), "median": float(s.median())}
-
-    return {
-        "categorical": {
-            "Size": levels["Size"],
-            "Hardware": levels["Hardware"],
-            "Host": levels["Host"],
-            "length": lengths,
-            "Model": levels["Model"],
-            "ContextWindow": ctx_values,
-        },
-        "numeric": {
-            "Query Length": rng("Query Length"),
-            "GPUs Power Draw": rng("GPUs Power Draw"),
-            "Non-GPUs Power Draw": rng("Non-GPUs Power Draw"),
-            "Max GPU Power Utilization": rng("Max GPU Power Utilization"),
-            "Min GPU Power Utilization": rng("Min GPU Power Utilization"),
-            "Non-GPU Power Utilization": rng("Non-GPU Power Utilization"),
-            "PUE": rng("PUE"),
-            "WUE (Site)": rng("WUE (Site)"),
-            "WUE (Source)": rng("WUE (Source)"),
-        },
-        "targets": {
-            "water": list(common.WATER_TARGETS),
-        },
-        "target_meta": {"water": common.TARGET_META["water"]},
-    }
+    try:
+        return user_models.options()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(503, f"Models not ready: {exc}")
 
 
 # ---------------------------------------------------------------------------
-# Prediction endpoints
+# Prediction endpoints — user's scikit-learn models (performance + energy)
 # ---------------------------------------------------------------------------
 
-MODEL_FOR_TYPE = {"water": "water"}
+MODEL_FOR_TYPE = {"performance": "performance", "energy": "energy"}
 
 
 @app.post("/api/predict/{analysis_type}")
 def predict_endpoint(analysis_type: str, body: PredictIn, user=Depends(get_current_user)):
     if analysis_type not in MODEL_FOR_TYPE:
         raise HTTPException(404, "Unknown analysis type")
-    name = MODEL_FOR_TYPE[analysis_type]
     try:
-        all_preds = predictor.predict(name, body.inputs)
+        user_models.load_all()
+        if analysis_type == "performance":
+            all_preds = user_models.predict_performance(body.inputs)
+        else:
+            all_preds = user_models.predict_energy(body.inputs)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(422, f"Prediction failed: {exc}")
 
-    targets = list(all_preds.keys())
-    selected = body.outputs or targets
-    selected = [t for t in selected if t in all_preds]
-    outputs = {t: all_preds[t] for t in selected}
-
     analysis_id = db.save_analysis(user["id"], analysis_type, body.inputs,
-                                   {"all": all_preds, "selected": outputs})
+                                   {"all": all_preds, "selected": all_preds})
     return {
         "analysis_id": analysis_id,
         "type": analysis_type,
-        "outputs": outputs,
+        "outputs": all_preds,
         "all_outputs": all_preds,
-        "target_meta": common.TARGET_META[analysis_type],
     }
 
 
 @app.post("/api/recommend")
 def recommend_endpoint(body: RecommendIn, user=Depends(get_current_user)):
-    priorities = {"lowest_water", "most_consistent"}
+    priorities = {"lowest_energy", "best_performance", "balanced"}
     if body.priority not in priorities:
         raise HTTPException(400, "Invalid priority")
     try:
-        result = recommend.recommend(body.config, body.priority)
+        result = user_models.recommend(body.config, body.priority)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(422, f"Recommendation failed: {exc}")
 

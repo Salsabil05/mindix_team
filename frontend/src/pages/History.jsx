@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Trash2, Trash, Eye, X, Droplets } from "lucide-react";
+import { Trash2, Trash, Eye, X, Gauge, Zap, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { Card, PageHeader, Button, Spinner } from "../components/ui";
 
-const TYPE_CLS = {
-  water: "bg-emerald-100 text-emerald-700",
-  recommendation: "bg-teal-100 text-teal-700",
+const TYPE_META = {
+  performance: { cls: "bg-blue-100 text-blue-700", label: "performance", icon: Gauge },
+  energy: { cls: "bg-amber-100 text-amber-700", label: "energy", icon: Zap },
+  recommendation: { cls: "bg-violet-100 text-violet-700", label: "recommendation", icon: Sparkles },
+};
+
+const PRIORITY_LABELS = {
+  lowest_energy: "Lowest energy",
+  best_performance: "Best performance",
+  balanced: "Balanced",
 };
 
 export default function History() {
@@ -15,9 +22,7 @@ export default function History() {
   const [searchParams] = useSearchParams();
 
   const load = () =>
-    api.get("/api/analyses").then((d) =>
-      setAnalyses(d.analyses.filter((a) => a.type === "water" || a.type === "recommendation"))
-    );
+    api.get("/api/analyses").then((d) => setAnalyses(d.analyses));
 
   useEffect(() => { load(); }, []);
 
@@ -55,9 +60,22 @@ export default function History() {
   const fmtVal = (v) =>
     typeof v === "number" ? Number(v.toPrecision(4)).toLocaleString() : v;
 
+  const resultOf = (a) => {
+    const all = a.outputs?.all || a.outputs?.selected || {};
+    if (a.type === "performance") {
+      const v = all.predicted_latency_s ?? a.outputs?.predicted_latency_s;
+      return v != null ? `${fmtVal(v)} s latency` : "—";
+    }
+    if (a.type === "energy") {
+      const v = all.predicted_energy_wh ?? a.outputs?.predicted_energy_wh;
+      return v != null ? `${fmtVal(v)} Wh` : "—";
+    }
+    return "—";
+  };
+
   return (
     <div>
-      <PageHeader title="Analysis History" subtitle="Your past water analyses and recommendations.">
+      <PageHeader title="Analysis History" subtitle="Your past performance, energy and recommendation analyses.">
         {analyses?.length > 0 && (
           <Button variant="danger" onClick={clearAll}><Trash size={15} /> Clear all</Button>
         )}
@@ -67,8 +85,8 @@ export default function History() {
         <div className="flex justify-center py-20"><Spinner className="w-8 h-8" /></div>
       ) : analyses.length === 0 ? (
         <Card className="p-10 text-center text-sm text-slate-400">
-          <Droplets className="mx-auto mb-2 opacity-30" size={32} />
-          No water analyses yet.
+          <Gauge className="mx-auto mb-2 opacity-30" size={32} />
+          No analyses yet.
         </Card>
       ) : (
         <Card className="overflow-hidden">
@@ -78,29 +96,27 @@ export default function History() {
                 <th className="px-5 py-3">Type</th>
                 <th className="px-5 py-3">Date</th>
                 <th className="px-5 py-3">Configuration</th>
-                <th className="px-5 py-3">Water result</th>
+                <th className="px-5 py-3">Result</th>
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {analyses.map((a) => {
-                const wm = a.outputs?.all?.["Mean Combined Water (Site & Source, mL)"];
+                const meta = TYPE_META[a.type] || TYPE_META.performance;
                 return (
                   <tr key={a.id} className="hover:bg-slate-50">
                     <td className="px-5 py-3">
-                      <span className={`text-xs font-medium px-2 py-1 rounded-md capitalize ${TYPE_CLS[a.type] || "bg-slate-100 text-slate-600"}`}>
-                        {a.type === "recommendation" ? "recommendation" : "water"}
+                      <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-md capitalize ${meta.cls}`}>
+                        <meta.icon size={11} /> {meta.label}
                       </span>
                     </td>
                     <td className="px-5 py-3 text-slate-500">{new Date(a.created_at + "Z").toLocaleString()}</td>
                     <td className="px-5 py-3 text-slate-600 max-w-xs truncate">
                       {a.type === "recommendation"
-                        ? `${a.inputs?.config?.Model || ""} · ${a.inputs?.priority === "most_consistent" ? "most consistent" : "lowest water"}`
+                        ? `${a.inputs?.config?.Model || ""} · ${PRIORITY_LABELS[a.inputs?.priority] || a.inputs?.priority || ""}`
                         : `${a.inputs?.Model || ""} · ${a.inputs?.Hardware || ""} · ${a.inputs?.Size || ""}`}
                     </td>
-                    <td className="px-5 py-3 text-slate-600">
-                      {wm !== undefined ? `${Number(wm).toFixed(1)} mL / response` : "—"}
-                    </td>
+                    <td className="px-5 py-3 text-slate-600">{resultOf(a)}</td>
                     <td className="px-5 py-3 text-right">
                       <div className="inline-flex gap-1">
                         <Button variant="ghost" className="!py-1 !px-2" onClick={() => openDetail(a)}><Eye size={14} /></Button>
@@ -121,7 +137,7 @@ export default function History() {
           <Card className="w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-semibold text-navy-900 capitalize">
-                {detail.type === "recommendation" ? "Water recommendations" : "Water analysis"} — #{detail.id}
+                {(TYPE_META[detail.type]?.label || detail.type)} analysis — #{detail.id}
               </h3>
               <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
             </div>
@@ -130,14 +146,14 @@ export default function History() {
               <div className="space-y-3">
                 <p className="text-sm text-slate-500">
                   Priority: <span className="font-medium text-navy-800">
-                    {detail.inputs?.priority === "most_consistent" ? "Most consistent" : "Lowest water consumption"}
+                    {PRIORITY_LABELS[detail.inputs?.priority] || detail.inputs?.priority || "—"}
                   </span>
                 </p>
                 {(detail.outputs?.recommendations || []).map((r) => (
                   <div key={r.rank} className="border border-slate-200 rounded-lg p-3 text-sm">
                     <div className="font-medium text-navy-900">#{r.rank} {r.config?.Model} · {r.config?.Hardware}</div>
                     <div className="text-xs text-slate-500 mt-1">
-                      {r.predictions?.["water::Mean Combined Water (Site & Source, mL)"]?.toFixed?.(1)} mL / response — {r.explanation}
+                      {fmtVal(r.predicted_latency_s)} s · {fmtVal(r.predicted_energy_wh)} Wh — {r.explanation}
                     </div>
                   </div>
                 ))}
@@ -156,9 +172,9 @@ export default function History() {
                   </div>
                 </div>
                 <div>
-                  <h4 className="text-xs font-semibold uppercase text-slate-400 mb-2">Predicted water outputs</h4>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
-                    {Object.entries(detail.outputs?.all || detail.outputs?.selected || {}).map(([k, v]) => (
+                  <h4 className="text-xs font-semibold uppercase text-slate-400 mb-2">Prediction</h4>
+                  <div className="grid grid-cols-2 gap-2 text-sm">
+                    {Object.entries(detail.outputs?.all || detail.outputs?.selected || detail.outputs || {}).map(([k, v]) => (
                       <div key={k} className="bg-slate-50 rounded-md px-2 py-1.5">
                         <div className="text-[10px] text-slate-400 leading-tight">{k}</div>
                         <div className="font-semibold text-navy-800">{fmtVal(v)}</div>

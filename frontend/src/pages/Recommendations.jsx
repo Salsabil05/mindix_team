@@ -1,22 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
-import { Trophy, AlertTriangle, Droplets } from "lucide-react";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import { Trophy, AlertTriangle, Sparkles, Zap, Gauge } from "lucide-react";
 import { api } from "../lib/api";
 import { Card, PageHeader, Button, Spinner } from "../components/ui";
 
 const PRIORITIES = [
-  { key: "lowest_water", label: "Lowest Water Consumption", desc: "Rank configurations by lowest predicted mean water per response" },
-  { key: "most_consistent", label: "Most Consistent", desc: "Rank configurations by lowest variability (std) of water consumption" },
+  { key: "lowest_energy", label: "Lowest Energy", desc: "Minimum predicted energy per request, subject to the latency limit from your recommendation policy" },
+  { key: "best_performance", label: "Best Performance", desc: "Rank configurations by lowest predicted latency" },
+  { key: "balanced", label: "Balanced", desc: "Equal weight on normalized energy and latency scores" },
 ];
 
 const CONFIG_LABELS = {
   Size: "Size", Hardware: "Hardware", Host: "Host", ContextWindow: "Context",
   length: "Length", Model: "Model", "Query Length": "Query len",
-  "GPUs Power Draw": "GPU W", "Non-GPUs Power Draw": "Non-GPU W",
+  "GPUs Power Draw": "GPU kW", "Non-GPUs Power Draw": "Non-GPU kW",
   "Max GPU Power Utilization": "Max GPU util", "Min GPU Power Utilization": "Min GPU util",
   "Non-GPU Power Utilization": "Non-GPU util", PUE: "PUE",
-  "WUE (Site)": "WUE site", "WUE (Source)": "WUE source",
 };
 
 function configSummary(cfg) {
@@ -24,11 +24,14 @@ function configSummary(cfg) {
     .filter(Boolean).join(" · ");
 }
 
+const fmtNum = (v, d = 2) =>
+  v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
+
 export default function Recommendations() {
   const location = useLocation();
   const navigate = useNavigate();
   const [config, setConfig] = useState(location.state?.config || null);
-  const [priority, setPriority] = useState("lowest_water");
+  const [priority, setPriority] = useState("lowest_energy");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -62,21 +65,22 @@ export default function Recommendations() {
   const chartData = useMemo(() => {
     if (!result) return [];
     return result.recommendations.map((r) => ({
-      name: `#${r.rank} ${r.config.Model || ""}`,
-      "Water score": Math.round(r.scores.water * 100),
-      "Consistency": Math.round(r.scores.consistency * 100),
-      isUser: r.is_user_config,
+      name: `#${r.rank} ${(r.config.Model || "").slice(0, 16)}`,
+      energy: r.predicted_energy_wh,
+      latency: r.predicted_latency_s,
     }));
   }, [result]);
+
+  const up = result?.user_prediction;
 
   return (
     <div>
       <PageHeader
-        title="Water-Saving Recommendations"
-        subtitle="Your configuration ranked against real dataset alternatives — every value predicted by the trained water model."
+        title="Configuration Recommendations"
+        subtitle="Your configuration ranked against real dataset alternatives using your trained performance & energy models."
       >
-        <div className="w-11 h-11 rounded-xl bg-emerald-600 flex items-center justify-center text-white">
-          <Droplets size={22} />
+        <div className="w-11 h-11 rounded-xl bg-violet-600 flex items-center justify-center text-white">
+          <Sparkles size={22} />
         </div>
       </PageHeader>
 
@@ -84,12 +88,17 @@ export default function Recommendations() {
         <Card className="p-10 text-center">
           <AlertTriangle className="mx-auto mb-3 text-amber-500" size={36} />
           <p className="text-slate-600 mb-4">
-            Run a water analysis first — the recommendation engine compares that configuration
-            against hundreds of real dataset configurations.
+            Run a performance or energy analysis first — the recommendation engine
+            compares that configuration against hundreds of real dataset configurations.
           </p>
-          <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={() => navigate("/water-analysis")}>
-            Start Water Analysis
-          </Button>
+          <div className="flex justify-center gap-3">
+            <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => navigate("/performance-analysis")}>
+              <Gauge size={15} /> Performance Analysis
+            </Button>
+            <Button className="bg-amber-500 hover:bg-amber-600" onClick={() => navigate("/energy-analysis")}>
+              <Zap size={15} /> Energy Analysis
+            </Button>
+          </div>
         </Card>
       ) : (
         <>
@@ -103,8 +112,8 @@ export default function Recommendations() {
                   onClick={() => { setPriority(p.key); run(p.key); }}
                   className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors ${
                     priority === p.key
-                      ? "bg-emerald-700 text-white border-emerald-700"
-                      : "bg-white text-slate-600 border-slate-300 hover:border-emerald-500"
+                      ? "bg-violet-700 text-white border-violet-700"
+                      : "bg-white text-slate-600 border-slate-300 hover:border-violet-500"
                   }`}
                   title={p.desc}
                 >
@@ -113,12 +122,49 @@ export default function Recommendations() {
               ))}
               {result && (
                 <span className="ml-auto text-xs text-slate-400">
-                  Your config ranks #{result.user_rank} / {result.total_candidates}
+                  {result.total_candidates} candidates evaluated
+                  {result.user_rank ? ` · your config ranks #${result.user_rank}` : ""}
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-400 mt-2">{PRIORITIES.find(p => p.key === priority)?.desc}</p>
+            {result?.latency_limit_s != null && (
+              <p className="text-xs text-slate-400 mt-1">
+                Policy latency limit (SLA): <span className="font-medium text-navy-700">{fmtNum(result.latency_limit_s)} s</span>
+              </p>
+            )}
+            {result && result.user_within_latency_limit === false && (
+              <div className="mt-3 flex items-start gap-2 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                <span>
+                  Your configuration's predicted latency ({fmtNum(result.user_prediction?.latency_s)} s)
+                  exceeds the SLA limit of {fmtNum(result.latency_limit_s)} s — it is ranked globally
+                  but would not be admissible under the lowest-energy policy.
+                </span>
+              </div>
+            )}
           </Card>
+
+          {/* Your prediction */}
+          {up && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+              <Card className="p-4">
+                <div className="text-xs text-slate-500">Your latency</div>
+                <div className="text-2xl font-bold text-blue-700">{fmtNum(up.latency_s)} <span className="text-xs font-normal text-slate-400">s</span></div>
+              </Card>
+              <Card className="p-4">
+                <div className="text-xs text-slate-500">Your energy / request</div>
+                <div className="text-2xl font-bold text-amber-600">{fmtNum(up.energy_wh)} <span className="text-xs font-normal text-slate-400">Wh</span></div>
+              </Card>
+              <Card className="p-4">
+                <div className="text-xs text-slate-500">Your rank</div>
+                <div className="text-2xl font-bold text-violet-700">
+                  {result.user_rank ? `#${result.user_rank}` : "—"}
+                  <span className="text-xs font-normal text-slate-400"> / {result.total_candidates}</span>
+                </div>
+              </Card>
+            </div>
+          )}
 
           {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-4">{error}</div>}
 
@@ -129,61 +175,46 @@ export default function Recommendations() {
               {/* Ranking list */}
               <div className="xl:col-span-2 space-y-4">
                 {result.recommendations.map((r) => (
-                  <Card key={r.rank} className={`p-5 ${r.is_user_config ? "ring-2 ring-emerald-300" : ""}`}>
+                  <Card key={r.rank} className="p-5">
                     <div className="flex items-start gap-4">
                       <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
-                        r.rank === 1 ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
+                        r.rank === 1 ? "bg-violet-100 text-violet-700" : "bg-slate-100 text-slate-600"
                       }`}>
                         {r.rank === 1 ? <Trophy size={18} /> : `#${r.rank}`}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-navy-900">{configSummary(r.config)}</span>
-                          {r.is_user_config && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">YOUR CONFIG</span>
-                          )}
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5">
                           {Object.entries(r.config)
                             .filter(([k]) => !["Model", "Hardware", "Size", "ContextWindow", "length"].includes(k))
-                            .slice(0, 4)
+                            .filter(([k]) => r.config[k] != null)
+                            .slice(0, 5)
                             .map(([k, v]) => `${CONFIG_LABELS[k] || k}: ${v}`)
                             .join(" · ")}
                         </div>
 
-                        {/* score bars */}
-                        <div className="grid grid-cols-2 gap-3 mt-3">
-                          {[
-                            ["Water score", r.scores.water, "bg-emerald-500"],
-                            ["Consistency", r.scores.consistency, "bg-teal-500"],
-                          ].map(([label, v, cls]) => (
-                            <div key={label}>
-                              <div className="flex justify-between text-[11px] text-slate-500 mb-1">
-                                <span>{label}</span><span>{Math.round(v * 100)}%</span>
-                              </div>
-                              <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                <div className={`h-full ${cls}`} style={{ width: `${v * 100}%` }} />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 text-xs">
                           <div className="bg-slate-50 rounded-md px-2 py-1.5">
-                            <div className="text-slate-400">Water / response</div>
-                            <div className="font-semibold text-navy-800">{r.predictions["water::Mean Combined Water (Site & Source, mL)"].toFixed(1)} mL</div>
+                            <div className="text-slate-400 flex items-center gap-1"><Gauge size={10} /> Latency</div>
+                            <div className="font-semibold text-navy-800">{fmtNum(r.predicted_latency_s)} s</div>
                           </div>
                           <div className="bg-slate-50 rounded-md px-2 py-1.5">
-                            <div className="text-slate-400">Site water</div>
-                            <div className="font-semibold text-navy-800">{r.predictions["water::Mean Combined Water (Site, mL)"].toFixed(2)} mL</div>
+                            <div className="text-slate-400 flex items-center gap-1"><Zap size={10} /> Energy</div>
+                            <div className="font-semibold text-navy-800">{fmtNum(r.predicted_energy_wh)} Wh</div>
                           </div>
                           <div className="bg-slate-50 rounded-md px-2 py-1.5">
-                            <div className="text-slate-400">Source water</div>
-                            <div className="font-semibold text-navy-800">{r.predictions["water::Mean Combined Water (Source, mL)"].toFixed(1)} mL</div>
+                            <div className="text-slate-400">Δ Energy</div>
+                            <div className={`font-semibold ${r.vs_user?.energy_pct < 0 ? "text-emerald-600" : "text-red-500"}`}>
+                              {r.vs_user?.energy_pct != null ? `${r.vs_user.energy_pct > 0 ? "+" : ""}${r.vs_user.energy_pct}%` : "—"}
+                            </div>
                           </div>
                           <div className="bg-slate-50 rounded-md px-2 py-1.5">
-                            <div className="text-slate-400">Water / 1B prompts</div>
-                            <div className="font-semibold text-navy-800">{r.predictions["water::Water Consumption of 1 Billion Prompts (Kiloliter)"].toLocaleString(undefined, { maximumFractionDigits: 0 })} kL</div>
+                            <div className="text-slate-400">Δ Latency</div>
+                            <div className={`font-semibold ${r.vs_user?.latency_pct < 0 ? "text-emerald-600" : "text-red-500"}`}>
+                              {r.vs_user?.latency_pct != null ? `${r.vs_user.latency_pct > 0 ? "+" : ""}${r.vs_user.latency_pct}%` : "—"}
+                            </div>
                           </div>
                         </div>
 
@@ -194,24 +225,39 @@ export default function Recommendations() {
                 ))}
               </div>
 
-              {/* Comparison chart */}
-              <Card className="p-5 h-fit">
-                <h3 className="font-semibold text-navy-900 mb-1">Score comparison</h3>
-                <p className="text-xs text-slate-400 mb-4">Normalized 0-100 water scores (higher = better).</p>
-                <div className="h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData} layout="vertical" margin={{ left: 4, right: 16 }}>
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                      <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 10 }} />
-                      <YAxis type="category" dataKey="name" width={90} tick={{ fontSize: 9 }} />
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="Water score" fill="#059669" radius={[0, 4, 4, 0]} />
-                      <Bar dataKey="Consistency" fill="#0d9488" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </Card>
+              {/* Comparison charts — separate scales per metric */}
+              <div className="space-y-5">
+                <Card className="p-5">
+                  <h3 className="font-semibold text-navy-900 mb-1">Energy per request</h3>
+                  <p className="text-xs text-slate-400 mb-3">Predicted Wh — lower is better.</p>
+                  <div className="h-56">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartData} layout="vertical" margin={{ left: 4, right: 16 }}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 10 }} unit=" Wh" />
+                        <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 9 }} />
+                        <Tooltip formatter={(v) => [`${Number(v).toPrecision(3)} Wh`, "Energy"]} />
+                        <Bar dataKey="energy" name="Energy" fill="#f59e0b" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </Card>
+                <Card className="p-5">
+                  <h3 className="font-semibold text-navy-900 mb-1">Latency</h3>
+                  <p className="text-xs text-slate-400 mb-3">Predicted seconds — lower is better.</p>
+                  <div className="h-56">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartData} layout="vertical" margin={{ left: 4, right: 16 }}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 10 }} unit=" s" />
+                        <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 9 }} />
+                        <Tooltip formatter={(v) => [`${Number(v).toPrecision(3)} s`, "Latency"]} />
+                        <Bar dataKey="latency" name="Latency" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </Card>
+              </div>
             </div>
           ) : null}
         </>

@@ -51,8 +51,8 @@ export default function Login() {
             <BrainCircuit className="w-6 h-6 text-white" />
           </div>
           <div>
-            <h1 className="font-bold text-navy-900">AI Intelligence Platform</h1>
-            <p className="text-xs text-slate-500">AI Water Intelligence</p>
+            <h1 className="font-bold text-navy-900">OptiAI</h1>
+            <p className="text-xs text-slate-500">AI Performance & Energy Intelligence</p>
           </div>
         </div>
 

@@ -1,14 +1,15 @@
 import { NavLink, Outlet } from "react-router-dom";
 import {
-  LayoutDashboard, Droplets, Sparkles,
+  LayoutDashboard, Gauge, Zap, Sparkles,
   History, User, LogOut, BrainCircuit,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
 const NAV = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/water-analysis", label: "Water Analysis", icon: Droplets, accent: "text-emerald-400" },
-  { to: "/recommendations", label: "Recommendations", icon: Sparkles, accent: "text-emerald-300" },
+  { to: "/performance-analysis", label: "Performance Analysis", icon: Gauge, accent: "text-blue-400" },
+  { to: "/energy-analysis", label: "Energy Analysis", icon: Zap, accent: "text-amber-400" },
+  { to: "/recommendations", label: "Recommendations", icon: Sparkles, accent: "text-violet-300" },
   { to: "/history", label: "Analysis History", icon: History },
   { to: "/profile", label: "Profile", icon: User },
 ];
@@ -21,12 +22,12 @@ export default function Layout() {
       {/* Sidebar */}
       <aside className="w-64 shrink-0 bg-navy-950 text-white flex flex-col fixed inset-y-0">
         <div className="flex items-center gap-3 px-6 h-16 border-b border-white/10">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center">
             <BrainCircuit className="w-5 h-5 text-white" />
           </div>
           <div>
-            <div className="font-semibold text-sm leading-tight">Water Intelligence</div>
-            <div className="text-[11px] text-slate-400">AI Water Consumption Analysis</div>
+            <div className="font-semibold text-sm leading-tight">OptiAI</div>
+            <div className="text-[11px] text-slate-400">Performance & Energy Analysis</div>
           </div>
         </div>
 

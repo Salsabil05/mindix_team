@@ -4,7 +4,8 @@ import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import Dashboard from "./pages/Dashboard";
-import WaterAnalysis from "./pages/WaterAnalysis";
+import PerformanceAnalysis from "./pages/PerformanceAnalysis";
+import EnergyAnalysis from "./pages/EnergyAnalysis";
 import Recommendations from "./pages/Recommendations";
 import History from "./pages/History";
 import Profile from "./pages/Profile";
@@ -36,7 +37,8 @@ export default function App() {
             }
           >
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/water-analysis" element={<WaterAnalysis />} />
+            <Route path="/performance-analysis" element={<PerformanceAnalysis />} />
+            <Route path="/energy-analysis" element={<EnergyAnalysis />} />
             <Route path="/recommendations" element={<Recommendations />} />
             <Route path="/history" element={<History />} />
             <Route path="/profile" element={<Profile />} />
